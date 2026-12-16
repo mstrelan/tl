@@ -512,7 +512,10 @@ class AppTest extends TlTestBase {
         $this->app->selected = $selected;
         $screen = $this->screen();
         $this->assertStringContainsString('ctrl+s send', $screen);
-        $this->assertStringContainsString('q quit', $screen);
+        // Quit is against the right hand margin.
+        $this->assertMatchesRegularExpression('/  \? help  q quit ?$/m', $screen);
+        $footer = current(preg_grep('/q quit/', explode("\n", $screen)));
+        $this->assertSame($width - 1, mb_strwidth(rtrim($footer)));
       }
     }
   }

@@ -389,15 +389,27 @@ class Screen {
     }
     // Leave out what doesn't fit. Every key is listed in the help.
     foreach (['b', ':', 'd', 'e'] as $key) {
-      $length = 0;
-      foreach ($keys as $name => $label) {
-        $length += mb_strwidth($name . $label) + 3;
-      }
-      if ($length - 2 > $width) {
+      if ($this->keysWidth($keys) > $width) {
         unset($keys[$key]);
       }
     }
-    $this->keys($canvas, 1, $y, $keys, $width);
+    // Keys for the app itself go on the right, away from those for entries.
+    $right = array_intersect_key($keys, [':' => TRUE, '?' => TRUE, 'q' => TRUE]);
+    $left = array_diff_key($keys, $right);
+    $this->keys($canvas, 1, $y, $left, $width);
+    $offset = max($this->keysWidth($left) + 2, $width - $this->keysWidth($right));
+    $this->keys($canvas, 1 + $offset, $y, $right, $width - $offset);
+  }
+
+  /**
+   * Gets the number of columns a list of keys takes up.
+   */
+  protected function keysWidth(array $keys): int {
+    $width = 0;
+    foreach ($keys as $key => $label) {
+      $width += mb_strwidth($key . $label) + 3;
+    }
+    return max(0, $width - 2);
   }
 
   /**
