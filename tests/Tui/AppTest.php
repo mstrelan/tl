@@ -227,6 +227,22 @@ class AppTest extends TlTestBase {
   }
 
   /**
+   * Tests that entries show exact and rounded time, and the day only rounded.
+   */
+  public function testRounding(): void {
+    // Rounding each entry gives 30m, but rounding their sum would give 45m.
+    $this->addSlot(5, TimeSheet::midnight(), 1320, 'One');
+    $this->addSlot(6, TimeSheet::midnight() + 1320, 1320, 'Two');
+    $this->addSlot(7, TimeSheet::midnight() + 2640, 420, 'Three');
+    $this->open();
+    $screen = $this->screen();
+    $this->assertSame(2, preg_match_all('/22m → +15m +ready/', $screen));
+    $this->assertMatchesRegularExpression('/7m → +0m +too short/', $screen);
+    $this->assertStringContainsString('30m of 8h 00m', $screen);
+    $this->assertStringContainsString('30m to send', $screen);
+  }
+
+  /**
    * Tests that retrying after a failure doesn't send anything twice.
    */
   public function testSendFailure(): void {

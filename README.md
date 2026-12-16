@@ -64,6 +64,9 @@ tl ui
 Track your whole day from one screen: see the running timer and today's entries,
 start and stop timers, add comments, and send everything when you're done.
 
+Entries show the exact time and what it rounds to, e.g. `1h 10m → 1h 15m`.
+Today's total adds up the rounded times, to match what gets sent.
+
 | Key      | Action                                                             |
 |----------|--------------------------------------------------------------------|
 | `n`      | Start a timer. Type an alias, ticket number or words to search for |

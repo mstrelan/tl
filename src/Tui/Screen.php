@@ -233,7 +233,7 @@ class Screen {
    * Draws how the day has gone so far.
    */
   protected function day(Canvas $canvas, App $app, Area $area): void {
-    $seconds = $app->sheet->secondsToday();
+    $seconds = $app->sheet->roundedSecondsToday();
     $target = $app->sheet->targetSeconds();
     $inner = $canvas->section($area, 'Today', sprintf('%s of %s', App::duration($seconds), App::duration($target)), $this->theme->style('muted'));
     $width = $inner->width;
@@ -291,8 +291,10 @@ class Screen {
     $ids = [...array_map(fn (Entry $entry) => $entry->id(), $entries), App::NEW_ROW];
     $index = (int) array_search($app->selected, $ids, TRUE);
     $offset = static::offset($index, count($ids), $inner->height);
+    // Only make room for dates if there is something from an earlier day.
+    $dated = (bool) array_filter($entries, fn (Entry $entry) => !$entry->startedSince(TimeSheet::midnight()));
     foreach (array_slice($entries, $offset, $inner->height) as $i => $entry) {
-      $this->entryRow($canvas, $entry, $inner, $inner->top() + $i, $entry->id() === $app->selected);
+      $this->entryRow($canvas, $entry, $inner, $inner->top() + $i, $entry->id() === $app->selected, $dated);
     }
     $y = $inner->top() + count($entries) - $offset;
     if ($y < $inner->bottom()) {
@@ -306,7 +308,7 @@ class Screen {
   /**
    * Draws one entry.
    */
-  protected function entryRow(Canvas $canvas, Entry $entry, Area $area, int $y, bool $selected): void {
+  protected function entryRow(Canvas $canvas, Entry $entry, Area $area, int $y, bool $selected, bool $dated): void {
     $x = $area->left();
     $right = $area->right();
     $muted = $this->theme->style('muted');
@@ -322,13 +324,15 @@ class Screen {
       default => ['ready', 'muted'],
     };
     $canvas->text($right - 9, $y, $status, $this->theme->style($color));
-    $canvas->textRight($right - 11, $y, App::duration($entry->seconds()), $this->theme->style('text', $selected));
+    // The exact time, then what it is rounded to.
+    $canvas->textRight($right - 19, $y, App::duration($entry->seconds()) . ' →', $muted);
+    $canvas->textRight($right - 11, $y, App::duration($entry->roundedSeconds()), $this->theme->style('text', $selected));
     if (!$entry->startedSince(TimeSheet::midnight())) {
-      $canvas->textRight($right - 19, $y, date('D j', $entry->slot->getStart()), $this->theme->style('warn'));
+      $canvas->textRight($right - 29, $y, date('D j', $entry->slot->getStart()), $this->theme->style('warn'));
     }
 
-    $width = $area->width - 28;
-    $key_width = min(12, intdiv($width, 3));
+    $width = $area->width - ($dated ? 38 : 30);
+    $key_width = min(12, max(8, intdiv($width, 3)));
     $canvas->text($x + 2, $y, $entry->key, $entry->isSent() ? $muted : $this->theme->ticket($entry->key), $key_width - 1);
     $x += 2 + $key_width;
     $width -= 1 + $key_width;
@@ -342,7 +346,7 @@ class Screen {
     $canvas->parts($x, $y, [
       [$aliases, $entry->isSent() ? $muted : $this->theme->style('accent')],
       [$entry->title, $title_style],
-    ], $width - $comment_width - 2);
+    ], max(0, $width - $comment_width - 2));
     if ($comment_width) {
       $canvas->text($x + $width - $comment_width, $y, $entry->comment(), $muted, $comment_width - 1);
     }

@@ -99,4 +99,11 @@ class Entry {
     return $spans;
   }
 
+  /**
+   * Gets the seconds worked since the given time, to the nearest 15 minutes.
+   */
+  public function roundedSecondsSince(int $timestamp): int {
+    return Slot::round(array_sum(array_map(fn (array $span) => $span[1] - $span[0], $this->spansSince($timestamp))));
+  }
+
 }

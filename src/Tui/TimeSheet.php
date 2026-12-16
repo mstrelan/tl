@@ -122,16 +122,10 @@ class TimeSheet {
   }
 
   /**
-   * Gets the seconds worked today.
+   * Gets the seconds worked today, adding up the rounded time of each entry.
    */
-  public function secondsToday(): int {
-    $total = 0;
-    foreach ($this->entries as $entry) {
-      foreach ($entry->spansSince(static::midnight()) as [$start, $end]) {
-        $total += $end - $start;
-      }
-    }
-    return $total;
+  public function roundedSecondsToday(): int {
+    return array_sum(array_map(fn (Entry $entry) => $entry->roundedSecondsSince(static::midnight()), $this->entries));
   }
 
   /**

@@ -186,7 +186,14 @@ class Slot {
         return ($chunk->getEnd() ?: $this->now()) - $chunk->getStart();
       }, $this->chunks));
     }
-    return $rounded ? round($this->duration / 900) * 900 : $this->duration;
+    return $rounded ? static::round($this->duration) : $this->duration;
+  }
+
+  /**
+   * Rounds seconds to the nearest 15 minutes.
+   */
+  public static function round(int $seconds): int {
+    return (int) round($seconds / 900) * 900;
   }
 
   /**
