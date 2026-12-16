@@ -2,6 +2,7 @@
 
 namespace Larowlan\Tl\Tests\Tui;
 
+use Larowlan\Tl\Commands\Comment;
 use Larowlan\Tl\Slot;
 use Larowlan\Tl\Tests\TlTestBase;
 use Larowlan\Tl\Ticket;
@@ -582,7 +583,7 @@ class AppTest extends TlTestBase {
     $this->press(KeyCode::Tab);
     $this->type(' and tests');
     $this->press(KeyCode::Enter);
-    $this->assertSame(App::DEFAULT_COMMENT . ' and tests', $this->getRepository()->slot($id)->getComment());
+    $this->assertSame(Comment::DEFAULT_COMMENT . ' and tests', $this->getRepository()->slot($id)->getComment());
 
     // What was typed isn't replaced by something different.
     $this->type('c');
@@ -670,7 +671,7 @@ class AppTest extends TlTestBase {
 
     $this->type(':comment dev');
     $this->press(KeyCode::Tab);
-    $this->assertSame('comment ' . App::DEFAULT_COMMENT, $this->app->input->value);
+    $this->assertSame('comment ' . Comment::DEFAULT_COMMENT, $this->app->input->value);
     $this->press(KeyCode::Up);
     $this->assertSame('start standup', $this->app->input->value);
     $this->press(KeyCode::Down);

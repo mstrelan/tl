@@ -297,11 +297,8 @@ class Screen {
     $y = $inner->top() + count($entries) - $offset;
     if ($y < $inner->bottom()) {
       $selected = $app->selected === App::NEW_ROW;
-      $canvas->text($inner->left() - 1, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
       $canvas->text($inner->left(), $y, '+ New timer', $this->theme->style($selected ? 'text' : 'muted', $selected), $inner->width);
-      if ($selected) {
-        $canvas->restyle($inner->left() - 1, $y, $inner->width + 2, $this->theme->highlight());
-      }
+      $this->mark($canvas, $inner->left() - 1, $y, $inner->width + 2, $selected);
     }
     $this->more($canvas, $area, $offset, count($entries), $inner->height);
   }
@@ -313,7 +310,6 @@ class Screen {
     $x = $area->left();
     $right = $area->right();
     $muted = $this->theme->style('muted');
-    $canvas->text($x - 1, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
     if ($entry->isRunning()) {
       $canvas->text($x, $y, '●', $this->theme->style('good', TRUE));
     }
@@ -350,8 +346,16 @@ class Screen {
     if ($comment_width) {
       $canvas->text($x + $width - $comment_width, $y, $entry->comment(), $muted, $comment_width - 1);
     }
+    $this->mark($canvas, $area->left() - 1, $y, $area->width + 2, $selected);
+  }
+
+  /**
+   * Marks a row of a list that has already been drawn, if it is highlighted.
+   */
+  protected function mark(Canvas $canvas, int $x, int $y, int $width, bool $selected): void {
     if ($selected) {
-      $canvas->restyle($area->left() - 1, $y, $area->width + 2, $this->theme->highlight());
+      $canvas->text($x, $y, '▌', $this->theme->style('accent', TRUE));
+      $canvas->restyle($x, $y, $width, $this->theme->highlight());
     }
   }
 
@@ -477,10 +481,7 @@ class Screen {
       $this->field($canvas, $fields[$i], $x + 12, $area->top() + $i, $area->width - 12, $focused);
     }
 
-    $rows = $app->matches();
-    if (($lookup = $app->lookup()) !== NULL) {
-      array_unshift($rows, $lookup);
-    }
+    $rows = $app->rows();
     $top = $area->top() + 4;
     $height = $area->height - 6;
     if (!$rows) {
@@ -490,12 +491,9 @@ class Screen {
     foreach (array_slice($rows, $offset, $height) as $i => $row) {
       $y = $top + $i;
       $selected = $offset + $i === $app->cursor;
-      $canvas->text($x, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
       if (is_string($row)) {
         $canvas->text($x + 2, $y, sprintf('Look up %s', strtoupper($row)), $this->theme->style('text', $selected), $area->width - 2);
-        if ($selected) {
-          $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
-        }
+        $this->mark($canvas, $x, $y, $area->width, $selected);
         continue;
       }
       [$key, $title] = $app->describe($row);
@@ -504,9 +502,7 @@ class Screen {
       $canvas->text($x + 2, $y, $key, $this->theme->ticket($key), 11);
       $canvas->text($x + 14, $y, $title, $this->theme->style('text', $selected), $area->width - 16 - $note_width);
       $canvas->textRight($area->right(), $y, Canvas::fit($note, $note_width), $this->theme->style($row->aliases ? 'accent' : 'muted'));
-      if ($selected) {
-        $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
-      }
+      $this->mark($canvas, $x, $y, $area->width, $selected);
     }
     $keys = ['enter' => $app->adding ? 'add' : 'start', '↑↓' => 'choose', 'tab' => 'next field'];
     if (!$app->hasAssigned) {
@@ -542,12 +538,9 @@ class Screen {
       $y = $area->top() + 4 + $i;
       $selected = $offset + $i === $app->suggestion;
       $label_width = $description === '' ? $area->width - 2 : 14;
-      $canvas->text($x, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
       $canvas->text($x + 2, $y, $label, $this->theme->style('text', $selected), $label_width - 1);
       $canvas->text($x + 2 + $label_width, $y, $description, $muted, $area->width - 2 - $label_width);
-      if ($selected) {
-        $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
-      }
+      $this->mark($canvas, $x, $y, $area->width, $selected);
     }
     $this->hint($canvas, $app, $area, ['enter' => 'run', 'tab' => 'complete', '↑↓' => 'history', 'esc' => 'cancel']);
   }

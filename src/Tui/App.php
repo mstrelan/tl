@@ -2,6 +2,8 @@
 
 namespace Larowlan\Tl\Tui;
 
+use Larowlan\Tl\Commands\Alias;
+use Larowlan\Tl\Commands\Comment;
 use PhpTui\Term\Event;
 use PhpTui\Term\Event\CharKeyEvent;
 use PhpTui\Term\Event\CodedKeyEvent;
@@ -13,11 +15,6 @@ use PhpTui\Tui\Display\Display;
  * State and key handling for the terminal UI.
  */
 class App {
-
-  /**
-   * Comment to offer when there isn't a previous one.
-   */
-  const DEFAULT_COMMENT = 'Development work';
 
   /**
    * Selection for the row after the last entry, which begins a new timer.
@@ -112,11 +109,6 @@ class App {
    * Position in the history, which is its length when typing a new command.
    */
   protected int $historyIndex = 0;
-
-  /**
-   * Whether the user is being walked through sending.
-   */
-  public bool $wrappingUp = FALSE;
 
   /**
    * Progress through sending: number done, total and ticket key.
@@ -248,6 +240,13 @@ class App {
   }
 
   /**
+   * Whether something on screen is moving, so needs to be drawn often.
+   */
+  public function isAnimating(): bool {
+    return $this->mode === Mode::Result && microtime(TRUE) - $this->resultTime < 3;
+  }
+
+  /**
    * Does background work.
    *
    * @return bool
@@ -371,6 +370,17 @@ class App {
   }
 
   /**
+   * Gets the rows of the ticket chooser.
+   *
+   * @return array<string|\Larowlan\Tl\Tui\Candidate>
+   *   Anything to look up, then the matching tickets.
+   */
+  public function rows(): array {
+    $lookup = $this->lookup();
+    return [...($lookup === NULL ? [] : [$lookup]), ...$this->matches()];
+  }
+
+  /**
    * Gets a ticket's key and title.
    *
    * @return array{string, string}
@@ -457,8 +467,7 @@ class App {
 
         case KeyCode::Up:
         case KeyCode::Down:
-          $rows = count($this->matches()) + ($this->lookup() === NULL ? 0 : 1);
-          $this->moveCursor($event->code === KeyCode::Up ? -1 : 1, $rows);
+          $this->moveCursor($event->code === KeyCode::Up ? -1 : 1, count($this->rows()));
           return;
 
         case KeyCode::Tab:
@@ -565,8 +574,7 @@ class App {
     $messages = [];
     // This goes first because it can fail.
     if (trim($this->editTime->value) !== '') {
-      $this->changeDuration($entry, $this->editTime->value);
-      $messages[] = $this->message;
+      $messages[] = $this->changeDuration($entry, $this->editTime->value);
     }
     $comment = trim($this->input->value);
     if ($comment !== $entry->comment()) {
@@ -580,13 +588,15 @@ class App {
 
   /**
    * Changes the time on an entry to what the user typed.
+   *
+   * @return string
+   *   A message saying what changed.
    */
-  protected function changeDuration(Entry $entry, string $text): void {
+  protected function changeDuration(Entry $entry, string $text): string {
     $before = $entry->seconds();
     $seconds = TimeSheet::parseDuration($text, $before);
     $this->sheet->setDuration($entry, $seconds);
-    $this->home();
-    $this->say(sprintf('Changed %s from %s to %s.', $entry->key, static::duration($before), static::duration($seconds)));
+    return sprintf('Changed %s from %s to %s.', $entry->key, static::duration($before), static::duration($seconds));
   }
 
   /**
@@ -680,7 +690,6 @@ class App {
    */
   protected function home(): void {
     $this->mode = Mode::Home;
-    $this->wrappingUp = FALSE;
     $this->target = NULL;
     $this->refresh();
   }
@@ -952,7 +961,7 @@ class App {
       'comment' => array_unique(array_filter([
         $this->selectedEntry()?->comment() ?? '',
         $this->lastComment,
-        static::DEFAULT_COMMENT,
+        Comment::DEFAULT_COMMENT,
       ])),
       'billable' => array_keys(Report::PERIODS),
       default => [],
@@ -994,7 +1003,7 @@ class App {
       'start', 'add' => $this->commandTrack($command === 'add', $arguments),
       'stop' => $this->stop(),
       'comment' => $arguments === '' ? $this->openEdit($entry) : $this->commandComment($entry, $arguments),
-      'edit' => $arguments === '' ? $this->openEdit($entry, 1) : $this->canChange($entry) && $this->changeDuration($entry, $arguments),
+      'edit' => $arguments === '' ? $this->openEdit($entry, 1) : $this->commandEdit($entry, $arguments),
       'delete' => $this->openDelete($entry),
       'alias' => $this->commandAlias($entry, $arguments),
       'send' => $this->beginWrapUp(),
@@ -1037,11 +1046,20 @@ class App {
   }
 
   /**
+   * Runs the edit command.
+   */
+  protected function commandEdit(?Entry $entry, string $time): void {
+    if ($this->canChange($entry)) {
+      $this->say($this->changeDuration($entry, $time));
+    }
+  }
+
+  /**
    * Runs the alias command, which keeps any aliases the ticket already has.
    */
   protected function commandAlias(?Entry $entry, string $arguments): void {
     if (!$entry) {
-      $this->say($this->sheet->entries() ? 'Highlight an entry first.' : 'There are no entries yet. Press n to start a timer.');
+      $this->sayNoEntry();
       return;
     }
     $ticket = $entry->slot->getTicketId();
@@ -1052,7 +1070,7 @@ class App {
     $this->aliasTicket = $ticket;
     $this->aliasKey = $entry->key;
     $aliases = preg_split('/[\s,]+/', $arguments, -1, PREG_SPLIT_NO_EMPTY);
-    $this->saveAliases([...$this->sheet->aliasesFor($ticket, $entry->key), ...$aliases]);
+    $this->say($this->saveAliases([...$this->sheet->aliasesFor($ticket, $entry->key), ...$aliases]));
   }
 
   /**
@@ -1080,14 +1098,15 @@ class App {
    * Gets a text field for an entry's comment, suggesting the last one entered.
    */
   protected function commentInput(Entry $entry): TextInput {
-    return new TextInput($entry->comment(), $this->lastComment ?: static::DEFAULT_COMMENT);
+    return new TextInput($entry->comment(), $this->lastComment ?: Comment::DEFAULT_COMMENT);
   }
 
   /**
    * Gets the highlighted ticket, if it isn't one that has to be looked up.
    */
   protected function chosen(): ?Candidate {
-    return $this->matches()[$this->cursor - ($this->lookup() === NULL ? 0 : 1)] ?? NULL;
+    $row = $this->rows()[$this->cursor] ?? NULL;
+    return $row instanceof Candidate ? $row : NULL;
   }
 
   /**
@@ -1122,7 +1141,7 @@ class App {
    */
   protected function canChange(?Entry $entry): bool {
     if (!$entry) {
-      $this->say($this->sheet->entries() ? 'Highlight an entry first.' : 'There are no entries yet. Press n to start a timer.');
+      $this->sayNoEntry();
       return FALSE;
     }
     if ($entry->isSent()) {
@@ -1130,6 +1149,13 @@ class App {
       return FALSE;
     }
     return TRUE;
+  }
+
+  /**
+   * Says why there is no highlighted entry.
+   */
+  protected function sayNoEntry(): void {
+    $this->say($this->sheet->entries() ? 'Highlight an entry first.' : 'There are no entries yet. Press n to start a timer.');
   }
 
   /**
@@ -1141,7 +1167,6 @@ class App {
       $this->say('Nothing to send. You are all caught up.');
       return;
     }
-    $this->wrappingUp = TRUE;
     $this->message = '';
     // This starts with a recap, which shows what still needs a comment.
     $this->mode = Mode::Review;
@@ -1180,7 +1205,6 @@ class App {
       throw $e;
     }
     $this->resultTime = microtime(TRUE);
-    $this->wrappingUp = FALSE;
     $this->mode = Mode::Result;
   }
 
@@ -1234,21 +1258,23 @@ class App {
       $this->input->handle($event);
       return;
     }
-    $this->saveAliases(preg_split('/[\s,]+/', $this->input->value, -1, PREG_SPLIT_NO_EMPTY));
-    $message = $this->message;
+    $message = $this->saveAliases(preg_split('/[\s,]+/', $this->input->value, -1, PREG_SPLIT_NO_EMPTY));
     $this->closeAlias();
     $this->say($message);
   }
 
   /**
    * Replaces the aliases of the ticket being named.
+   *
+   * @return string
+   *   A message saying what the aliases are now.
    */
-  protected function saveAliases(array $aliases): void {
+  protected function saveAliases(array $aliases): string {
     $aliases = array_unique($aliases);
     $current = $this->sheet->aliasesFor($this->aliasTicket, $this->aliasKey);
     foreach (array_diff($aliases, $current) as $alias) {
-      // These are the same rules as the alias command.
-      if (!preg_match('/^[a-zA-Z0-9_\-.]+$/', $alias)) {
+      if (Alias::validateAliasName($alias) !== NULL) {
+        // The alias command's own message is too long for the dialog.
         throw new \InvalidArgumentException('Use only letters, digits, underscores, hyphens and full stops.');
       }
       $target = $this->sheet->aliasTarget($alias);
@@ -1258,7 +1284,7 @@ class App {
       }
     }
     $this->sheet->setAliases($this->aliasTicket, $this->aliasKey, $aliases);
-    $this->say($aliases ? sprintf('%s is now %s.', $this->aliasKey, implode(', ', $aliases)) : sprintf('%s has no alias.', $this->aliasKey));
+    return $aliases ? sprintf('%s is now %s.', $this->aliasKey, implode(', ', $aliases)) : sprintf('%s has no alias.', $this->aliasKey);
   }
 
   /**

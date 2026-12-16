@@ -3,7 +3,6 @@
 namespace Larowlan\Tl\Commands;
 
 use Larowlan\Tl\Tui\App;
-use Larowlan\Tl\Tui\Mode;
 use Larowlan\Tl\Tui\SizeProvider;
 use Larowlan\Tl\Tui\Theme;
 use Larowlan\Tl\Tui\TimeSheet;
@@ -109,9 +108,8 @@ class Ui extends Command {
         $changed = TRUE;
       }
       $now = microtime(TRUE);
-      $celebrating = $app->mode === Mode::Result && $now - $app->resultTime < 3;
       // Draw as the second changes so that the clock doesn't skip.
-      if ($changed || $celebrating && $now - $drawn > 0.06 || (int) $now !== (int) $drawn) {
+      if ($changed || $app->isAnimating() && $now - $drawn > 0.06 || (int) $now !== (int) $drawn) {
         $app->draw();
         $drawn = $now;
       }

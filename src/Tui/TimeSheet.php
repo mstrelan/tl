@@ -20,11 +20,6 @@ use Symfony\Component\Console\Output\NullOutput;
 class TimeSheet {
 
   /**
-   * An arbitrarily early date, used to find everything that is unsent.
-   */
-  const ALL = '19780101';
-
-  /**
    * Entries keyed by slot ID, in the order they were entered.
    *
    * @var \Larowlan\Tl\Tui\Entry[]
@@ -73,7 +68,7 @@ class TimeSheet {
     foreach ($this->repository->listAliases() as $alias) {
       $this->aliases[strtoupper($alias->tid)][] = $alias->alias;
     }
-    $slots = $this->repository->review(static::ALL);
+    $slots = $this->repository->send();
     foreach ($this->repository->status() as $slot) {
       if ($slot->getRemoteEntryId() !== NULL) {
         $slots[] = $slot;
@@ -198,17 +193,18 @@ class TimeSheet {
    */
   public function describe(int|string $ticket, ?string $connector_id, bool $look_up = TRUE): array {
     $cid = $connector_id . ':' . $ticket;
+    $key = is_numeric($ticket) ? '#' . $ticket : $ticket;
     if (!isset($this->titles[$cid])) {
       if ($look_up) {
         $this->unresolved[$cid] = [$ticket, $connector_id];
       }
-      return [is_numeric($ticket) ? '#' . $ticket : $ticket, '…'];
+      return [$key, '…'];
     }
     // Jira titles are prefixed with their key.
     if (preg_match('/^\[([^\]]+)\]\s*(.*)$/s', $this->titles[$cid], $matches)) {
       return [$matches[1], $matches[2]];
     }
-    return [is_numeric($ticket) ? '#' . $ticket : $ticket, $this->titles[$cid]];
+    return [$key, $this->titles[$cid]];
   }
 
   /**

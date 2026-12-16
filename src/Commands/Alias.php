@@ -92,7 +92,7 @@ class Alias extends Command {
    * @return string|null
    *   NULL if valid, or an error message string if invalid.
    */
-  protected function validateAliasName(string $alias): ?string {
+  public static function validateAliasName(string $alias): ?string {
     if (!preg_match('/^[a-zA-Z0-9_\-\.]+$/', $alias)) {
       return 'Alias names may only contain letters, digits, underscores, hyphens, and fullstops.';
     }
@@ -156,7 +156,7 @@ class Alias extends Command {
         $output->writeln('<error>Alias cannot be empty</error>');
         continue;
       }
-      if ($error = $this->validateAliasName($newAlias)) {
+      if ($error = static::validateAliasName($newAlias)) {
         $output->writeln(sprintf('<error>%s</error>', $error));
         continue;
       }
@@ -175,7 +175,7 @@ class Alias extends Command {
    * @return bool TRUE on success, FALSE on failure.
    */
   protected function doAddAlias($tid, string $alias, InputInterface $input, OutputInterface $output): bool {
-    if ($error = $this->validateAliasName($alias)) {
+    if ($error = static::validateAliasName($alias)) {
       $output->writeln(sprintf('<error>%s</error>', $error));
       return FALSE;
     }
@@ -328,7 +328,7 @@ class Alias extends Command {
     // Prompt for new alias name and ticket ID, pre-filled with current values.
     $newAliasQuestion = new Question(sprintf('Alias [<comment>%s</comment>]: ', $existing->alias), $existing->alias);
     $newAliasQuestion->setValidator(function ($value) {
-      if ($error = $this->validateAliasName((string) $value)) {
+      if ($error = static::validateAliasName((string) $value)) {
         throw new \InvalidArgumentException($error);
       }
       return $value;
