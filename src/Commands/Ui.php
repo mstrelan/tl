@@ -4,6 +4,7 @@ namespace Larowlan\Tl\Commands;
 
 use Larowlan\Tl\Tui\App;
 use Larowlan\Tl\Tui\Mode;
+use Larowlan\Tl\Tui\SizeProvider;
 use Larowlan\Tl\Tui\Theme;
 use Larowlan\Tl\Tui\TimeSheet;
 use Larowlan\Tl\Tui\TtyReader;
@@ -59,10 +60,17 @@ class Ui extends Command {
       }
       return TRUE;
     });
+    $size = SizeFromSttyProvider::new();
+    if (function_exists('pcntl_async_signals')) {
+      // Without signals there is no telling when the size changes.
+      pcntl_async_signals(TRUE);
+      $size = new SizeProvider($size);
+      pcntl_signal(SIGWINCH, fn () => $size->reset());
+    }
     $terminal = NULL;
     try {
       $terminal = Terminal::new(
-        infoProvider: SizeFromSttyProvider::new(),
+        infoProvider: $size,
         eventProvider: new SyncTtyEventProvider(new TtyReader(), EventParser::new()),
       );
       $terminal->enableRawMode();
@@ -87,7 +95,6 @@ class Ui extends Command {
    */
   protected function loop(Terminal $terminal, App $app): void {
     if (function_exists('pcntl_async_signals')) {
-      pcntl_async_signals(TRUE);
       foreach ([SIGTERM, SIGHUP, SIGINT] as $signal) {
         pcntl_signal($signal, function () use ($app) {
           $app->running = FALSE;
