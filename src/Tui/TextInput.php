@@ -33,6 +33,25 @@ class TextInput {
   }
 
   /**
+   * Checks if the placeholder begins with what has been typed, and adds to it.
+   */
+  public function canComplete(): bool {
+    $value = mb_strtolower($this->value);
+    $placeholder = mb_strtolower($this->placeholder);
+    return $value !== $placeholder && str_starts_with($placeholder, $value);
+  }
+
+  /**
+   * Fills in the placeholder, if it begins with what has been typed.
+   */
+  public function complete(): void {
+    if ($this->canComplete()) {
+      $this->value = $this->placeholder;
+      $this->cursor = mb_strlen($this->value);
+    }
+  }
+
+  /**
    * Edits the value.
    *
    * @return bool

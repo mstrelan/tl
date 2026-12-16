@@ -11,8 +11,8 @@ use PhpTui\Tui\Style\Style;
 /**
  * Colours for the terminal UI.
  *
- * The terminal's own text and background colours are left alone, so that it
- * works with both light and dark themes.
+ * Other than for the highlighted row, the terminal's own text and background
+ * colours are left alone, so that it works with both light and dark themes.
  */
 class Theme {
 
@@ -63,6 +63,18 @@ class Theme {
    */
   public function style(string $name = 'text', bool $bold = FALSE): Style {
     return $this->build(static::COLORS[$name] ?? NULL, $bold);
+  }
+
+  /**
+   * Gets the style for the highlighted row of a list.
+   *
+   * This sets both colours, so it is readable on light and dark backgrounds.
+   */
+  public function highlight(): Style {
+    if ($this->trueColor) {
+      return Style::default()->fg(RgbColor::fromHex('#ffffff'))->bg(RgbColor::fromHex('#4d4687'));
+    }
+    return Style::default()->fg(AnsiColor::Reset)->addModifier(Modifier::REVERSED);
   }
 
   /**

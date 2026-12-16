@@ -25,7 +25,7 @@ class TimeSheet {
   const ALL = '19780101';
 
   /**
-   * Entries keyed by slot ID, most recently worked on first.
+   * Entries keyed by slot ID, in the order they were entered.
    *
    * @var \Larowlan\Tl\Tui\Entry[]
    */
@@ -79,8 +79,7 @@ class TimeSheet {
         $slots[] = $slot;
       }
     }
-    $rank = fn (Slot $slot) => [$slot->isOpen(), $slot->lastChunk()->getStart(), $slot->getId()];
-    usort($slots, fn (Slot $a, Slot $b) => $rank($b) <=> $rank($a));
+    usort($slots, fn (Slot $a, Slot $b) => $a->getId() <=> $b->getId());
     $this->entries = [];
     foreach ($slots as $slot) {
       [$key, $title] = $this->describe($slot->getTicketId(), $slot->getConnectorId());
@@ -302,16 +301,16 @@ class TimeSheet {
   }
 
   /**
-   * Starts the timer on whatever the user typed.
+   * Finds the ticket that the user typed.
    *
    * @param string $reference
    *   Ticket number, key or alias.
    *
-   * @return int
-   *   Slot ID.
+   * @return array{int, string}
+   *   Ticket ID and connector ID.
    */
-  public function startReference(string $reference): int {
-    $reference = trim($reference);
+  public function resolve(string $reference): array {
+    $reference = ltrim(trim($reference), '#');
     $ticket_id = $this->repository->loadAlias($reference) ?: strtoupper($reference);
     $connector_id = $this->spotConnector($ticket_id);
     if (!$connector_id) {
@@ -321,20 +320,50 @@ class TimeSheet {
     if (!ctype_digit((string) $ticket_id)) {
       throw new \RuntimeException(sprintf('Could not look up "%s". Are you online?', $reference));
     }
-    return $this->start((int) $ticket_id, $connector_id);
+    return [(int) $ticket_id, $connector_id];
+  }
+
+  /**
+   * Adds time up until now, without affecting any timer.
+   *
+   * @return int
+   *   Slot ID.
+   */
+  public function add(int $ticket_id, string $connector_id, int $spent, string $comment = ''): int {
+    static::checkSpent($spent);
+    $now = time();
+    $slot_id = $this->create($ticket_id, $connector_id, $comment, $now - $spent, $now);
+    $this->logger->info(sprintf('Added slot %d for ticket %d', $slot_id, $ticket_id));
+    $this->refresh();
+    return $slot_id;
   }
 
   /**
    * Starts the timer on a ticket, stopping any other.
    *
-   * Carries on with today's entry for the ticket if it has no comment yet.
+   * Carries on with today's entry for the ticket if it has no comment yet. If
+   * there is a comment or time spent then it always begins a new entry, so that
+   * they don't change what was already tracked.
+   *
+   * @param int $ticket_id
+   *   Ticket ID.
+   * @param string $connector_id
+   *   Connector ID.
+   * @param string $comment
+   *   Comment to begin with, if any.
+   * @param int $spent
+   *   Seconds already spent.
    *
    * @return int
    *   Slot ID.
    */
-  public function start(int $ticket_id, string $connector_id): int {
+  public function start(int $ticket_id, string $connector_id, string $comment = '', int $spent = 0): int {
+    static::checkSpent($spent);
     $this->refresh();
-    foreach ($this->unsent() as $entry) {
+    if ($comment !== '' || $spent) {
+      return $this->insert($ticket_id, $connector_id, $comment, $spent);
+    }
+    foreach (array_reverse($this->unsent()) as $entry) {
       $slot = $entry->slot;
       if ($slot->getTicketId() === $ticket_id && $slot->getConnectorId() === $connector_id && $entry->needsComment() && $entry->startedSince(static::midnight())) {
         return $this->resume($entry);
@@ -368,10 +397,15 @@ class TimeSheet {
   }
 
   /**
-   * Stops the timer.
+   * Stops the timer, or all of them if there is somehow more than one.
+   *
+   * @return \Larowlan\Tl\Slot|null
+   *   The last one stopped, if any.
    */
   public function stop(): ?Slot {
-    if ($slot = $this->repository->stop()) {
+    $slot = NULL;
+    while ($stopped = $this->repository->stop()) {
+      $slot = $stopped;
       $this->logger->info(sprintf('Stopped slot %d for ticket %d', $slot->getId(), $slot->getTicketId()));
     }
     $this->refresh();
@@ -498,13 +532,24 @@ class TimeSheet {
   }
 
   /**
+   * Deletes an entry and its time.
+   */
+  public function delete(Entry $entry): void {
+    if (!$this->repository->delete($entry->id())) {
+      throw new \RuntimeException('That entry has already been sent or deleted.');
+    }
+    $this->logger->info(sprintf('Deleted slot %d', $entry->id()));
+    $this->refresh();
+  }
+
+  /**
    * Gets entries that can't be sent until they have a comment.
    *
    * @return \Larowlan\Tl\Tui\Entry[]
    *   Entries, oldest first.
    */
   public function uncommented(): array {
-    return array_reverse(array_filter($this->unsent(), fn (Entry $entry) => $entry->needsComment() && !$entry->isTooShort()));
+    return array_values(array_filter($this->unsent(), fn (Entry $entry) => $entry->needsComment() && !$entry->isTooShort()));
   }
 
   /**
@@ -522,7 +567,7 @@ class TimeSheet {
       throw new \LogicException('Entries must be stopped and commented before sending.');
     }
     $result = new SendResult();
-    $entries = array_reverse($this->unsent(), TRUE);
+    $entries = $this->unsent();
     $done = 0;
     foreach ($entries as $entry) {
       $progress($done++, count($entries), $entry);
@@ -566,18 +611,34 @@ class TimeSheet {
   /**
    * Begins a new entry, stopping any other.
    */
-  protected function insert(int $ticket_id, string $connector_id, string $comment = ''): int {
+  protected function insert(int $ticket_id, string $connector_id, string $comment = '', int $spent = 0): int {
     $this->repository->stop();
-    $record = ['tid' => $ticket_id, 'start' => time(), 'connector_id' => ':connector_id'];
+    $slot_id = $this->create($ticket_id, $connector_id, $comment, time() - $spent);
+    $this->logger->info(sprintf('Started slot %d for ticket %d', $slot_id, $ticket_id));
+    $this->refresh();
+    return $slot_id;
+  }
+
+  /**
+   * Stores a new entry, which is left running if it has no end.
+   */
+  protected function create(int $ticket_id, string $connector_id, string $comment, int $start, ?int $end = NULL): int {
+    $record = ['tid' => $ticket_id, 'start' => $start, 'end' => $end, 'connector_id' => ':connector_id'];
     $params = [':connector_id' => $connector_id];
     if ($comment !== '') {
       $record['comment'] = ':comment';
       $params[':comment'] = $comment;
     }
-    $slot_id = $this->repository->insert($record, $params);
-    $this->logger->info(sprintf('Started slot %d for ticket %d', $slot_id, $ticket_id));
-    $this->refresh();
-    return $slot_id;
+    return $this->repository->insert($record, $params);
+  }
+
+  /**
+   * Checks that time already spent fits in today.
+   */
+  protected static function checkSpent(int $spent): void {
+    if ($spent && time() - $spent < static::midnight()) {
+      throw new \RuntimeException('That is longer than today has been so far.');
+    }
   }
 
 }

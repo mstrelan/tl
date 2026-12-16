@@ -49,6 +49,17 @@ class Canvas {
   }
 
   /**
+   * Restyles part of a row that has already been drawn.
+   */
+  public function restyle(int $x, int $y, int $width, Style $style): void {
+    $area = $this->area();
+    $width = min($width, $area->right() - $x);
+    if ($width > 0 && $y >= $area->top() && $y < $area->bottom()) {
+      $this->context->buffer->setStyle(Area::fromScalars($x, $y, $width, 1), $style);
+    }
+  }
+
+  /**
    * Writes text that ends just before the given column.
    */
   public function textRight(int $x, int $y, string $text, Style $style): void {
@@ -109,7 +120,7 @@ class Canvas {
    */
   public function dialog(int $width, int $height, string $title, Style $style, Style $behind): Area {
     $screen = $this->area();
-    $this->context->buffer->setStyle($screen, $behind->removeModifier(Modifier::BOLD));
+    $this->context->buffer->setStyle($screen, $behind->bg(AnsiColor::Reset)->removeModifier(Modifier::BOLD)->removeModifier(Modifier::REVERSED));
     $width = min($width, $screen->width - 2);
     $height = min($height, $screen->height - 2);
     $area = Area::fromScalars(intdiv($screen->width - $width, 2), intdiv($screen->height - $height, 2), $width, $height);

@@ -64,18 +64,47 @@ tl ui
 Track your whole day from one screen: see the running timer and today's entries,
 start and stop timers, add comments, and send everything when you're done.
 
-| Key     | Action                                                             |
-|---------|--------------------------------------------------------------------|
-| `n`     | Start a timer. Type an alias, ticket number or words to search for |
-| `space` | Stop the timer, or resume the highlighted entry                    |
-| `enter` | Switch the timer to the highlighted entry                          |
-| `c`     | Comment on the highlighted entry                                   |
-| `e`     | Change its time, e.g. `1h30m`, `1:30`, `+15m` or `-15m`            |
-| `a`     | Give the ticket an alias, or change it                             |
-| `s`     | Finish up: fill in missing comments, check it, then send           |
-| `b`     | Billable report by project: day, week, month and so on             |
-| `?`     | Help                                                               |
-| `q`     | Quit. The timer keeps running                                      |
+| Key      | Action                                                             |
+|----------|--------------------------------------------------------------------|
+| `n`      | Start a timer. Type an alias, ticket number or words to search for |
+| `a`      | Add time to a ticket without starting a timer                      |
+| `enter`  | Start or stop the highlighted entry, or begin one on the last row  |
+| `s`      | Stop the timer, whatever is highlighted                            |
+| `space`  | Stop the timer, or resume the highlighted entry                    |
+| `e`      | Change its comment or time, e.g. `1h30m`, `1:30`, `+15m` or `-15m` |
+| `d`      | Delete it, after checking with you. Sent entries can't be deleted  |
+| `ctrl+s` | Finish up: recap, fill in missing comments, check it, then send    |
+| `b`      | Billable report by project: day, week, month and so on             |
+| `:`      | Type a command                                                     |
+| `?`      | Help                                                               |
+| `q`      | Quit. The timer keeps running                                      |
+
+When entering a time, a number on its own is hours, so `2` is 2 hours. After a `+`
+or `-` a whole number is minutes, so `+15` adds 15 minutes.
+
+When starting a timer or adding time, `tab` moves between the ticket, an
+optional comment and the time you've already spent, e.g. `45m`. Filling in
+either of those begins a new entry. Added time ends now, and needs the time
+spent. `ctrl+t` lists tickets assigned to you and `ctrl+n` sets an alias.
+
+When editing, `tab` fills in the suggested comment so that you can change it, or
+moves between the fields if there isn't one. `↑` and `↓` always move between them.
+
+Press `:` for commands. `tab` completes commands, tickets and comments, and `↑`
+goes back through earlier commands.
+
+```
+start abc-12 45m Fixing the header
+add standup 15m Daily catch up
+stop
+comment Fixed the footer too
+edit +15m
+alias header
+billable month
+```
+
+`comment`, `edit`, `delete` and `alias` apply to the highlighted entry. Without
+anything after them, commands open the matching dialog.
 
 ## Usage
 

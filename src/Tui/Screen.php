@@ -42,8 +42,10 @@ class Screen {
       match ($app->mode) {
         Mode::Home, Mode::Report => NULL,
         Mode::Start => $this->start($canvas, $app),
+        Mode::Command => $this->command($canvas, $app),
         Mode::Comment => $this->comment($canvas, $app),
         Mode::Edit => $this->edit($canvas, $app),
+        Mode::Delete => $this->delete($canvas, $app),
         Mode::Alias => $this->alias($canvas, $app),
         Mode::Review => $this->review($canvas, $app),
         Mode::Sending => $this->sending($canvas, $app),
@@ -201,8 +203,8 @@ class Screen {
       ], $width);
       if ($selected) {
         $canvas->parts($x, $y + 2, [
-          ['space', $this->theme->style()],
-          [' carries on with ', $this->theme->style('muted')],
+          ['enter', $this->theme->style()],
+          [' continues ', $this->theme->style('muted')],
           [$selected->key, $this->theme->ticket($selected->key)],
         ], $width);
       }
@@ -219,7 +221,7 @@ class Screen {
     $y += 2;
     if ($entry->needsComment()) {
       $canvas->parts($x, $y, [
-        ['No comment yet, press c to add one', $this->theme->style('warn')],
+        ['No comment yet, press e to add one', $this->theme->style('warn')],
       ], $width);
     }
     else {
@@ -253,7 +255,7 @@ class Screen {
     $to = $midnight + (int) ceil(($to - $midnight) / 3600) * 3600;
     $column = fn (int $time): int => (int) floor(($time - $from) / ($to - $from) * $width);
     $canvas->text($inner->left(), $y, str_repeat('─', $width), $this->theme->style('faint'));
-    foreach (array_reverse($spans) as [$start, $end, $key]) {
+    foreach ($spans as [$start, $end, $key]) {
       $x = min($width - 1, $column($start));
       $length = max(1, min($width, $column($end)) - $x);
       $canvas->text($inner->left() + $x, $y, str_repeat('▄', $length), $this->theme->ticket($key));
@@ -286,10 +288,20 @@ class Screen {
       ], $inner->width);
       return;
     }
-    $index = (int) array_search($app->selected, array_map(fn (Entry $entry) => $entry->id(), $entries), TRUE);
-    $offset = static::offset($index, count($entries), $inner->height);
+    $ids = [...array_map(fn (Entry $entry) => $entry->id(), $entries), App::NEW_ROW];
+    $index = (int) array_search($app->selected, $ids, TRUE);
+    $offset = static::offset($index, count($ids), $inner->height);
     foreach (array_slice($entries, $offset, $inner->height) as $i => $entry) {
       $this->entryRow($canvas, $entry, $inner, $inner->top() + $i, $entry->id() === $app->selected);
+    }
+    $y = $inner->top() + count($entries) - $offset;
+    if ($y < $inner->bottom()) {
+      $selected = $app->selected === App::NEW_ROW;
+      $canvas->text($inner->left() - 1, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
+      $canvas->text($inner->left(), $y, '+ New timer', $this->theme->style($selected ? 'text' : 'muted', $selected), $inner->width);
+      if ($selected) {
+        $canvas->restyle($inner->left() - 1, $y, $inner->width + 2, $this->theme->highlight());
+      }
     }
     $this->more($canvas, $area, $offset, count($entries), $inner->height);
   }
@@ -302,6 +314,9 @@ class Screen {
     $right = $area->right();
     $muted = $this->theme->style('muted');
     $canvas->text($x - 1, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
+    if ($entry->isRunning()) {
+      $canvas->text($x, $y, '●', $this->theme->style('good', TRUE));
+    }
 
     [$status, $color] = match (TRUE) {
       $entry->isRunning() => ['running', 'good'],
@@ -316,46 +331,71 @@ class Screen {
       $canvas->textRight($right - 19, $y, date('D j', $entry->slot->getStart()), $this->theme->style('warn'));
     }
 
-    $width = $area->width - 27;
+    $width = $area->width - 28;
     $key_width = min(12, intdiv($width, 3));
-    $canvas->text($x + 1, $y, $entry->key, $entry->isSent() ? $muted : $this->theme->ticket($entry->key), $key_width - 1);
-    $x += 1 + $key_width;
+    $canvas->text($x + 2, $y, $entry->key, $entry->isSent() ? $muted : $this->theme->ticket($entry->key), $key_width - 1);
+    $x += 2 + $key_width;
     $width -= 1 + $key_width;
     $comment_width = $width >= 50 && $entry->comment() !== '' ? intdiv($width, 2) : 0;
     $aliases = $entry->aliases ? implode(' ', $entry->aliases) . '  ' : '';
+    $title_style = match (TRUE) {
+      $entry->isRunning() => $this->theme->style('good', TRUE),
+      $entry->isSent() => $muted,
+      default => $this->theme->style('text', $selected),
+    };
     $canvas->parts($x, $y, [
       [$aliases, $entry->isSent() ? $muted : $this->theme->style('accent')],
-      [$entry->title, $entry->isSent() ? $muted : $this->theme->style('text', $selected)],
+      [$entry->title, $title_style],
     ], $width - $comment_width - 2);
     if ($comment_width) {
       $canvas->text($x + $width - $comment_width, $y, $entry->comment(), $muted, $comment_width - 1);
     }
+    if ($selected) {
+      $canvas->restyle($area->left() - 1, $y, $area->width + 2, $this->theme->highlight());
+    }
   }
 
   /**
-   * Draws the message or the available keys.
+   * Draws the available keys, with any message on the blank row above.
    */
   protected function footer(Canvas $canvas, App $app, int $y): void {
     $width = $canvas->area()->width - 2;
     if ($app->mode === Mode::Home && $app->message !== '') {
-      $canvas->text(1, $y, $app->message, $this->theme->style($app->isError ? 'bad' : 'good', TRUE), $width);
-      return;
+      // Replace the number of rows out of view if there isn't space for both.
+      $message = mb_strwidth($app->message) > $width - 16 ? mb_str_pad($app->message, $width) : $app->message;
+      $canvas->text(1, $y - 1, $message, $this->theme->style($app->isError ? 'bad' : 'good', TRUE), $width);
     }
+    $running = $app->sheet->running();
     $keys = [
+      'a' => 'add',
       'n' => 'new',
-      'space' => $app->sheet->running() ? 'stop' : 'resume',
-      'enter' => 'switch',
-      'c' => 'comment',
+      'enter' => match (TRUE) {
+        $app->selected === App::NEW_ROW => 'new timer',
+        !$running => 'resume',
+        $running->id() === $app->selected => 'stop',
+        default => 'switch',
+      },
+      's' => 'stop',
       'e' => 'edit',
-      'a' => 'alias',
-      's' => 'send',
+      'd' => 'delete',
+      'ctrl+s' => 'send',
       'b' => 'billable',
+      ':' => 'command',
       '?' => 'help',
       'q' => 'quit',
     ];
-    if ($width < 96) {
-      // The rest are listed in the help.
-      unset($keys['enter'], $keys['a'], $keys['b']);
+    if (!$running) {
+      unset($keys['s']);
+    }
+    // Leave out what doesn't fit. Every key is listed in the help.
+    foreach (['b', ':', 'd', 'e'] as $key) {
+      $length = 0;
+      foreach ($keys as $name => $label) {
+        $length += mb_strwidth($name . $label) + 3;
+      }
+      if ($length - 2 > $width) {
+        unset($keys[$key]);
+      }
     }
     $this->keys($canvas, 1, $y, $keys, $width);
   }
@@ -366,36 +406,35 @@ class Screen {
   protected function keys(Canvas $canvas, int $x, int $y, array $keys, int $width): void {
     $parts = [];
     foreach ($keys as $key => $label) {
+      $gap = $key === array_key_last($keys) ? '' : '  ';
       $parts[] = [(string) $key, $this->theme->style()];
-      $parts[] = [' ' . $label . '  ', $this->theme->style('muted')];
+      $parts[] = [' ' . $label . $gap, $this->theme->style('muted')];
     }
     $canvas->parts($x, $y, $parts, $width);
   }
 
   /**
-   * Draws the last line of a dialog.
+   * Draws a dialog's keys, with any message on the blank row above.
    */
   protected function hint(Canvas $canvas, App $app, Area $area, array $keys): void {
     $y = $area->bottom() - 1;
     if ($app->busy !== '') {
-      $canvas->text($area->left(), $y, $app->busy, $this->theme->style('accent', TRUE), $area->width);
+      $canvas->text($area->left(), $y - 1, $app->busy, $this->theme->style('accent', TRUE), $area->width);
     }
     elseif ($app->message !== '' && $app->isError) {
-      $canvas->text($area->left(), $y, $app->message, $this->theme->style('bad', TRUE), $area->width);
+      $canvas->text($area->left(), $y - 1, $app->message, $this->theme->style('bad', TRUE), $area->width);
     }
-    else {
-      $this->keys($canvas, $area->left(), $y, $keys, $area->width);
-    }
+    $this->keys($canvas, $area->left(), $y, $keys, $area->width);
   }
 
   /**
    * Draws a text field.
    */
-  protected function field(Canvas $canvas, TextInput $input, int $x, int $y, int $width): void {
-    $canvas->text($x, $y, '❯ ', $this->theme->style('accent', TRUE));
+  protected function field(Canvas $canvas, TextInput $input, int $x, int $y, int $width, bool $focused = TRUE): void {
+    $canvas->text($x, $y, '❯ ', $this->theme->style($focused ? 'accent' : 'faint', $focused));
     $x += 2;
     $width -= 2;
-    $cursor = Style::default()->addModifier(Modifier::REVERSED);
+    $cursor = $focused ? Style::default()->addModifier(Modifier::REVERSED) : Style::default();
     if ($input->value === '') {
       $placeholder = $input->placeholder ?: ' ';
       $canvas->text($x, $y, $placeholder, $this->theme->style('muted'), $width);
@@ -417,19 +456,21 @@ class Screen {
    * Draws the ticket chooser.
    */
   protected function start(Canvas $canvas, App $app): void {
-    $area = $this->dialog($canvas, 90, 20, 'Start a timer');
+    $area = $this->dialog($canvas, 90, 22, $app->adding ? 'Add time' : 'Start a timer');
     $x = $area->left();
-    $this->field($canvas, $app->input, $x, $area->top(), $area->width);
-    if ($app->input->value === '') {
-      $canvas->text($x + 3, $area->top(), 'Alias, ticket number, or search recent tickets', $this->theme->style('muted'), $area->width - 3);
+    $fields = $app->startFields();
+    foreach (['Ticket', 'Comment', 'Time spent'] as $i => $label) {
+      $focused = $i === $app->startField;
+      $canvas->text($x, $area->top() + $i, $label, $this->theme->style($focused ? 'text' : 'muted', $focused));
+      $this->field($canvas, $fields[$i], $x + 12, $area->top() + $i, $area->width - 12, $focused);
     }
 
     $rows = $app->matches();
     if (($lookup = $app->lookup()) !== NULL) {
       array_unshift($rows, $lookup);
     }
-    $top = $area->top() + 2;
-    $height = $area->height - 4;
+    $top = $area->top() + 4;
+    $height = $area->height - 6;
     if (!$rows) {
       $canvas->text($x, $top, 'No matches. Enter a ticket number or key to look it up.', $this->theme->style('muted'), $area->width);
     }
@@ -439,7 +480,10 @@ class Screen {
       $selected = $offset + $i === $app->cursor;
       $canvas->text($x, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
       if (is_string($row)) {
-        $canvas->text($x + 2, $y, sprintf('Start %s', strtoupper($row)), $this->theme->style('text', $selected), $area->width - 2);
+        $canvas->text($x + 2, $y, sprintf('Look up %s', strtoupper($row)), $this->theme->style('text', $selected), $area->width - 2);
+        if ($selected) {
+          $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
+        }
         continue;
       }
       [$key, $title] = $app->describe($row);
@@ -448,12 +492,52 @@ class Screen {
       $canvas->text($x + 2, $y, $key, $this->theme->ticket($key), 11);
       $canvas->text($x + 14, $y, $title, $this->theme->style('text', $selected), $area->width - 16 - $note_width);
       $canvas->textRight($area->right(), $y, Canvas::fit($note, $note_width), $this->theme->style($row->aliases ? 'accent' : 'muted'));
+      if ($selected) {
+        $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
+      }
     }
-    $keys = ['enter' => 'start', '↑↓' => 'choose'];
+    $keys = ['enter' => $app->adding ? 'add' : 'start', '↑↓' => 'choose', 'tab' => 'next field'];
     if (!$app->hasAssigned) {
-      $keys['tab'] = 'assigned to me';
+      $keys['ctrl+t'] = 'my tickets';
     }
     $this->hint($canvas, $app, $area, $keys + ['ctrl+n' => 'alias', 'esc' => 'cancel']);
+  }
+
+  /**
+   * Draws the command line.
+   */
+  protected function command(Canvas $canvas, App $app): void {
+    $area = $this->dialog($canvas, 90, 18, 'Command');
+    $x = $area->left();
+    $muted = $this->theme->style('muted');
+    $this->field($canvas, $app->input, $x, $area->top(), $area->width);
+    [$command] = CommandLine::split($app->input->value);
+    $entry = $app->selectedEntry();
+    if (isset(CommandLine::COMMANDS[$command])) {
+      $canvas->text($x + 2, $area->top() + 1, $command . ' ' . CommandLine::COMMANDS[$command][0], $muted, $area->width - 2);
+    }
+    if ($entry && in_array($command, ['comment', 'edit', 'delete', 'alias'], TRUE)) {
+      $canvas->parts($x + 2, $area->top() + 2, [
+        ['for ', $muted],
+        [$entry->key, $this->theme->ticket($entry->key)],
+        [' ' . $entry->title, $muted],
+      ], $area->width - 2);
+    }
+    $suggestions = $app->suggestions();
+    $height = $area->height - 6;
+    $offset = static::offset($app->suggestion ?? 0, count($suggestions), $height);
+    foreach (array_slice($suggestions, $offset, $height) as $i => [, $label, $description]) {
+      $y = $area->top() + 4 + $i;
+      $selected = $offset + $i === $app->suggestion;
+      $label_width = $description === '' ? $area->width - 2 : 14;
+      $canvas->text($x, $y, $selected ? '▌' : ' ', $this->theme->style('accent', TRUE));
+      $canvas->text($x + 2, $y, $label, $this->theme->style('text', $selected), $label_width - 1);
+      $canvas->text($x + 2 + $label_width, $y, $description, $muted, $area->width - 2 - $label_width);
+      if ($selected) {
+        $canvas->restyle($x, $y, $area->width, $this->theme->highlight());
+      }
+    }
+    $this->hint($canvas, $app, $area, ['enter' => 'run', 'tab' => 'complete', '↑↓' => 'history', 'esc' => 'cancel']);
   }
 
   /**
@@ -461,11 +545,15 @@ class Screen {
    */
   protected function comment(Canvas $canvas, App $app): void {
     $remaining = count($app->sheet->uncommented());
-    $title = $app->wrappingUp && $remaining > 1 ? sprintf('What did you do?  %d to go', $remaining) : 'What did you do?';
+    $title = $remaining > 1 ? sprintf('What did you do?  %d to go', $remaining) : 'What did you do?';
     $area = $this->dialog($canvas, 80, 8, $title);
     $this->subject($canvas, $app, $area);
     $this->field($canvas, $app->input, $area->left(), $area->top() + 3, $area->width);
-    $this->hint($canvas, $app, $area, ['enter' => $app->wrappingUp ? 'next' : 'save', 'esc' => 'cancel']);
+    $this->hint($canvas, $app, $area, [
+      'enter' => $remaining > 1 ? 'next' : 'save and check',
+      'tab' => 'fill in suggestion',
+      'esc' => 'cancel',
+    ]);
   }
 
   /**
@@ -481,23 +569,50 @@ class Screen {
   }
 
   /**
-   * Draws the duration dialog.
+   * Draws the dialog for changing an entry's comment and time.
    */
   protected function edit(Canvas $canvas, App $app): void {
-    $area = $this->dialog($canvas, 80, 9, 'How long did it take?');
+    $area = $this->dialog($canvas, 80, 10, 'Edit');
     $this->subject($canvas, $app, $area);
-    $this->field($canvas, $app->input, $area->left(), $area->top() + 3, $area->width);
+    foreach ([['Comment', $app->input], ['Time', $app->editTime]] as $i => [$label, $input]) {
+      $focused = $i === $app->editField;
+      $y = $area->top() + 3 + $i;
+      $canvas->text($area->left(), $y, $label, $this->theme->style($focused ? 'text' : 'muted', $focused));
+      $this->field($canvas, $input, $area->left() + 9, $y, $area->width - 9, $focused);
+    }
     $entry = $app->sheet->entry($app->target);
-    if ($entry && trim($app->input->value) !== '') {
+    if ($entry && trim($app->editTime->value) !== '') {
       try {
-        $seconds = TimeSheet::parseDuration($app->input->value, $entry->seconds());
-        $canvas->text($area->left() + 2, $area->top() + 4, sprintf('%s → %s', App::duration($entry->seconds()), App::duration($seconds)), $this->theme->style('good', TRUE), $area->width - 2);
+        $seconds = TimeSheet::parseDuration($app->editTime->value, $entry->seconds());
+        $change = sprintf('%s → %s', App::duration($entry->seconds()), App::duration($seconds));
+        $canvas->text($area->left() + 11, $area->top() + 5, $change, $this->theme->style('good', TRUE), $area->width - 11);
       }
       catch (\InvalidArgumentException) {
         // Probably still typing. It's explained if they press enter.
       }
     }
-    $this->hint($canvas, $app, $area, ['enter' => 'save', 'esc' => 'cancel']);
+    $suggest = $app->editField === 0 && $app->input->canComplete();
+    $this->hint($canvas, $app, $area, [
+      'enter' => 'save',
+      'tab' => $suggest ? 'fill in suggestion' : 'next field',
+      '↑↓' => 'choose field',
+      'esc' => 'cancel',
+    ]);
+  }
+
+  /**
+   * Draws the confirmation before deleting an entry.
+   */
+  protected function delete(Canvas $canvas, App $app): void {
+    $area = $this->dialog($canvas, 80, 9, 'Delete this entry?', 'bad');
+    $this->subject($canvas, $app, $area);
+    $entry = $app->sheet->entry($app->target);
+    if ($entry) {
+      $canvas->text($area->left(), $area->top() + 2, $entry->comment(), $this->theme->style('muted'), $area->width);
+      $warning = $entry->isRunning() ? 'Its timer will stop. This cannot be undone.' : 'This cannot be undone.';
+      $canvas->text($area->left(), $area->top() + 4, $warning, $this->theme->style('warn'), $area->width);
+    }
+    $this->hint($canvas, $app, $area, ['y' => 'delete', 'esc' => 'keep it']);
   }
 
   /**
@@ -519,10 +634,11 @@ class Screen {
    * Draws what is about to be sent.
    */
   protected function review(Canvas $canvas, App $app): void {
-    $entries = array_reverse(array_filter($app->sheet->unsent(), fn (Entry $entry) => !$entry->isTooShort()));
+    $entries = array_values(array_filter($app->sheet->unsent(), fn (Entry $entry) => !$entry->isTooShort()));
     $short = count($app->sheet->unsent()) - count($entries);
+    $missing = count($app->sheet->uncommented());
     $running = $app->sheet->running();
-    $area = $this->dialog($canvas, 96, count($entries) + 8, 'Ready to send');
+    $area = $this->dialog($canvas, 96, count($entries) + 8, $missing ? sprintf('Recap: %d of %d still need a comment', $missing, count($entries)) : 'Ready to send');
     $height = max(1, $area->height - 6);
     $visible = count($entries) > $height ? $height - 1 : $height;
     $y = $area->top();
@@ -534,7 +650,12 @@ class Screen {
       }
       $canvas->text($area->left(), $y, $entry->key, $this->theme->ticket($entry->key), 11);
       $day = $entry->startedSince(TimeSheet::midnight()) ? '' : date('D j M', $entry->slot->getStart()) . '  ';
-      $canvas->text($area->left() + 12, $y, $entry->comment(), $this->theme->style(), $area->width - 22 - strlen($day));
+      $canvas->parts($area->left() + 12, $y, $entry->needsComment() ? [
+        ['comment?  ', $this->theme->style('warn')],
+        [$entry->title, $this->theme->style('muted')],
+      ] : [
+        [$entry->comment(), $this->theme->style()],
+      ], $area->width - 22 - strlen($day));
       $canvas->textRight($area->right() - 8, $y, $day, $this->theme->style('warn'));
       $canvas->textRight($area->right(), $y, App::duration($entry->roundedSeconds()), $this->theme->style('text', TRUE));
       $y++;
@@ -553,7 +674,7 @@ class Screen {
       $notes[] = sprintf('%d under 7m30s will be skipped.', $short);
     }
     $canvas->text($area->left(), $y + 1, implode(' ', $notes), $this->theme->style('warn'), $area->width);
-    $this->hint($canvas, $app, $area, ['enter' => 'send', 'esc' => 'not yet']);
+    $this->hint($canvas, $app, $area, ['enter' => $missing ? 'add comments' : 'send', 'esc' => 'not yet']);
   }
 
   /**
@@ -580,7 +701,7 @@ class Screen {
       foreach (array_slice($result->failures, 0, $area->height - 4) as $failure) {
         $canvas->text($area->left(), $y++, $failure, $this->theme->style(), $area->width);
       }
-      $canvas->text($area->left(), $area->bottom() - 3, 'Failed entries are still here, so press s to try them again.', $this->theme->style('muted'), $area->width);
+      $canvas->text($area->left(), $area->bottom() - 3, 'Failed entries are still here, so press ctrl+s to try them again.', $this->theme->style('muted'), $area->width);
       $canvas->text($area->left(), $area->bottom() - 2, 'If it failed part way, check the ticket first to avoid logging it twice.', $this->theme->style('muted'), $area->width);
       $this->keys($canvas, $area->left(), $area->bottom() - 1, ['any key' => 'continue'], $area->width);
       return;
@@ -621,14 +742,16 @@ class Screen {
    */
   protected function help(Canvas $canvas): void {
     $keys = [
-      'n' => 'Start a timer on a ticket, stopping the current one',
+      'n' => 'Start a timer, with a comment and time spent if you like',
+      'a' => 'Add time to a ticket without starting a timer',
+      'enter' => 'Start or stop the timer on the highlighted entry',
+      's' => 'Stop the timer, whatever is highlighted',
       'space' => 'Stop the timer, or resume the highlighted entry',
-      'enter' => 'Switch the timer to the highlighted entry',
-      'c' => 'Comment on the highlighted entry',
-      'e' => 'Change the time on the highlighted entry',
-      'a' => 'Give the highlighted ticket an alias, or change it',
-      's' => 'Finish up: add missing comments, check, then send',
+      'e' => 'Change the comment or time on the highlighted entry',
+      'd' => 'Delete the highlighted entry, if it has not been sent',
+      'ctrl+s' => 'Finish up: recap, add missing comments, then send',
       'b' => 'See how much of your time is billable, by project',
+      ':' => 'Type a command, such as start abc-12 45m Fixing it',
       '↑ ↓' => 'Highlight an entry',
       'q' => 'Quit. The timer keeps running',
     ];

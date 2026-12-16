@@ -9,8 +9,10 @@ enum Mode {
 
   case Home;
   case Start;
+  case Command;
   case Comment;
   case Edit;
+  case Delete;
   case Alias;
   case Review;
   case Sending;
