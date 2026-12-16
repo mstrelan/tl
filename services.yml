@@ -53,7 +53,15 @@ services:
   reviewer:
     class: Larowlan\Tl\Reviewer
     arguments: ["@connector", "@repository"]
+  timesheet:
+    class: Larowlan\Tl\Tui\TimeSheet
+    arguments: ["@connector", "@repository", "@logger", "%config%"]
   #commands
+  app.command.ui:
+    class: Larowlan\Tl\Commands\Ui
+    arguments: ["@timesheet", "@logger"]
+    tags:
+      -  { name: command }
   app.command.update:
     class: Larowlan\Tl\Commands\Update
     tags:

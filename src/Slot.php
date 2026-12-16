@@ -200,11 +200,11 @@ class Slot {
   }
 
   /**
-   * Sorts the chunks.
+   * Sorts the chunks by start, with any that is still running last.
    */
   protected function sortChunks(): void {
     uasort($this->chunks, function (Chunk $a, Chunk $b) {
-      return $a->getStart() <=> $b->getStart();
+      return [!$a->getEnd(), $a->getStart()] <=> [!$b->getEnd(), $b->getStart()];
     });
   }
 

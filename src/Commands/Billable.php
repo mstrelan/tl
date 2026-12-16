@@ -138,45 +138,7 @@ class Billable extends Command implements ConfigurableService {
       $output->writeln('E.g. <comment>tl billable week</comment>');
       return 1;
     }
-    switch ($period) {
-      case static::WEEK:
-        $date = DateHelper::startOfWeek($start);
-        $end = clone $date;
-        $end->modify('+7 days');
-        break;
-
-      case static::MONTH:
-        $date = DateHelper::startOfMonth($start);
-        $end = clone $date;
-        $end->modify('+1 month');
-        $end = DateHelper::startOfMonth($end);
-        $end->modify('-1 second');
-        break;
-
-      case static::FORTNIGHT:
-        $date = DateHelper::startOfWeek($start);
-        $date->modify('-7 days');
-        $end = clone $date;
-        $end->modify('+14 days');
-        break;
-
-      case static::YEAR:
-        $date = DateHelper::startOfYear($start);
-        $end = clone $date;
-        $end->modify('+1 year')->modify('-1 second');
-        break;
-
-      case static::FINYEAR:
-        $date = DateHelper::startOfFinancialYear($start);
-        $end = clone $date;
-        $end->modify('+1 year')->modify('-1 second');
-        break;
-
-      default:
-        $date = DateHelper::startOfDay($start);
-        $end = clone $date;
-        $end->modify('+1 day');
-    }
+    [$date, $end] = DateHelper::period($period, $start);
     $output->writeln(sprintf('Showing data from <info>%s</info> to <info>%s</info>', $date->format('Y-m-d'), $end->format('Y-m-d')));
     $billable = 0;
     $non_billable = 0;

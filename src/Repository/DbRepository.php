@@ -241,6 +241,33 @@ class DbRepository implements Repository {
   /**
    * {@inheritdoc}
    */
+  public function storeSlot(int $slot_id, int $entry_id): void {
+    $this->qb()->update('slots')
+      ->set('teid', ':teid')
+      ->where('id = :id')
+      ->setParameter(':teid', $entry_id)
+      ->setParameter(':id', $slot_id)
+      ->execute();
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function recentTickets(int $limit = 20): array {
+    return $this->qb()
+      ->select('s.tid', 's.connector_id', 'MAX(c.start) AS last_start')
+      ->from('slots', 's')
+      ->innerJoin('s', 'chunks', 'c', 'c.sid = s.id')
+      ->groupBy('s.tid', 's.connector_id')
+      ->orderBy('last_start', 'DESC')
+      ->setMaxResults($limit)
+      ->execute()
+      ->fetchAll(\PDO::FETCH_OBJ);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function edit($slot_id, int $duration) {
     $slot = $this->slot($slot_id);
     $chunks = $slot->getChunks();
@@ -276,6 +303,18 @@ class DbRepository implements Repository {
   }
 
   /**
+   * {@inheritdoc}
+   */
+  public function setChunkStart(int $chunk_id, int $start): void {
+    $this->qb()->update('chunks')
+      ->set('start', ':start')
+      ->where('id = :id')
+      ->setParameter(':start', $start)
+      ->setParameter(':id', $chunk_id)
+      ->execute();
+  }
+
+  /**
    * Wraps REQUEST_TIME constant.
    *
    * @return int
@@ -291,10 +330,10 @@ class DbRepository implements Repository {
   public function comment($slot_id, $comment) {
     return $this->qb()->update('slots')
       ->set('comment', ':comment')
-      ->setParameter(':comment', $comment)
+      // Entries without a comment are found by looking for NULL.
+      ->setParameter(':comment', $comment === '' ? NULL : $comment)
       ->where('id = :id')
       ->setParameter(':id', $slot_id)
-      ->andWhere('comment IS NULL')
       ->execute();
   }
 
@@ -479,7 +518,7 @@ class DbRepository implements Repository {
       ->setParameter(':end', $end)
       ->execute()
       ->fetchAll(\PDO::FETCH_OBJ);
-    $ticket_map = [];
+    $ticket_map = $totals = [];
     foreach ($return as $row) {
       $ticket_map[$row->sid] = $row->tid;
       if (!isset($totals[$row->connector_id][$row->sid])) {

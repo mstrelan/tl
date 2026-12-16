@@ -55,6 +55,28 @@ tl configure
 tl self-update
 ```
 
+## Interactive screen
+
+```bash
+tl ui
+```
+
+Track your whole day from one screen: see the running timer and today's entries,
+start and stop timers, add comments, and send everything when you're done.
+
+| Key     | Action                                                             |
+|---------|--------------------------------------------------------------------|
+| `n`     | Start a timer. Type an alias, ticket number or words to search for |
+| `space` | Stop the timer, or resume the highlighted entry                    |
+| `enter` | Switch the timer to the highlighted entry                          |
+| `c`     | Comment on the highlighted entry                                   |
+| `e`     | Change its time, e.g. `1h30m`, `1:30`, `+15m` or `-15m`            |
+| `a`     | Give the ticket an alias, or change it                             |
+| `s`     | Finish up: fill in missing comments, check it, then send           |
+| `b`     | Billable report by project: day, week, month and so on             |
+| `?`     | Help                                                               |
+| `q`     | Quit. The timer keeps running                                      |
+
 ## Usage
 
 Assuming you have two tickets number 3546 and 4791.

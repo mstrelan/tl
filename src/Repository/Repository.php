@@ -29,7 +29,27 @@ interface Repository {
 
   public function store($entries);
 
+  /**
+   * Marks a single slot as sent.
+   *
+   * Unlike ::store(), this doesn't touch other slots for the same ticket.
+   */
+  public function storeSlot(int $slot_id, int $entry_id): void;
+
+  /**
+   * Gets the most recently worked on tickets, newest first.
+   *
+   * @return object[]
+   *   Records with tid, connector_id and last_start properties.
+   */
+  public function recentTickets(int $limit = 20): array;
+
   public function edit($slot_id, int $duration);
+
+  /**
+   * Changes when a chunk started.
+   */
+  public function setChunkStart(int $chunk_id, int $start): void;
 
   public function frequent() : array;
 

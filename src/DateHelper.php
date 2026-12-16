@@ -82,4 +82,36 @@ class DateHelper {
     return $date->setTime(0, 0, 0);
   }
 
+  /**
+   * Gets the start and end of a period.
+   *
+   * @param string $period
+   *   One of day, week, fortnight, month, year or financial.
+   * @param \DateTime|null $date
+   *   A date within the period, or NULL for the current one. For a fortnight
+   *   this is a date within its second week.
+   *
+   * @return array{\DateTime, \DateTime}
+   *   Start and end.
+   */
+  public static function period(string $period, ?\DateTime $date = NULL): array {
+    $start = match ($period) {
+      'week' => static::startOfWeek($date),
+      'fortnight' => static::startOfWeek($date)->modify('-7 days'),
+      'month' => static::startOfMonth($date),
+      'year' => static::startOfYear($date),
+      'financial' => static::startOfFinancialYear($date),
+      default => static::startOfDay($date),
+    };
+    $end = clone $start;
+    match ($period) {
+      'week' => $end->modify('+7 days'),
+      'fortnight' => $end->modify('+14 days'),
+      'month' => $end->modify('+1 month')->modify('-1 second'),
+      'year', 'financial' => $end->modify('+1 year')->modify('-1 second'),
+      default => $end->modify('+1 day'),
+    };
+    return [$start, $end];
+  }
+
 }
